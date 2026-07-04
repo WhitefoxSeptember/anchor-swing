@@ -1,0 +1,191 @@
+[gd_scene format=3 uid="uid://txf6vq84xm6e"]
+
+[ext_resource type="Script" uid="uid://bp2ewa7b25t3c" path="res://scripts/Rope.cs" id="1_rope"]
+[ext_resource type="PackedScene" path="res://scenes/RopeSegment.tscn" id="2_seg"]
+[ext_resource type="Texture2D" uid="uid://dodvj6smoiunl" path="res://icon.svg" id="3_anchor"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_handle"]
+size = Vector2(40, 8)
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_anchor"]
+radius = 6.0
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_hitbox"]
+radius = 13.038404
+
+[node name="Rope" type="Node2D" unique_id=942695912]
+script = ExtResource("1_rope")
+SegmentScene = ExtResource("2_seg")
+
+[node name="Line2D" type="Line2D" parent="." unique_id=1452145407]
+position = Vector2(-400, -200)
+width = 4.0
+default_color = Color(0.9, 0.85, 0.7, 1)
+joint_mode = 2
+begin_cap_mode = 2
+end_cap_mode = 2
+
+[node name="Handle" type="RigidBody2D" parent="." unique_id=1898675536]
+rotation = 1.5708
+collision_layer = 0
+collision_mask = 0
+gravity_scale = 0.0
+freeze = true
+freeze_mode = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Handle" unique_id=763852029]
+position = Vector2(20, 0)
+shape = SubResource("RectangleShape2D_handle")
+
+[node name="Visual" type="Line2D" parent="Handle" unique_id=924312598]
+points = PackedVector2Array(0, 0, 40, 0)
+width = 8.0
+default_color = Color(0.35, 0.25, 0.18, 1)
+begin_cap_mode = 2
+end_cap_mode = 2
+
+[node name="Ball0" parent="." unique_id=656274246 instance=ExtResource("2_seg")]
+position = Vector2(0, 40)
+
+[node name="Ball1" parent="." unique_id=63947480 instance=ExtResource("2_seg")]
+position = Vector2(0, 48)
+
+[node name="Ball2" parent="." unique_id=1608907046 instance=ExtResource("2_seg")]
+position = Vector2(0, 56)
+
+[node name="Ball3" parent="." unique_id=117348732 instance=ExtResource("2_seg")]
+position = Vector2(0, 64)
+
+[node name="Ball4" parent="." unique_id=1235626521 instance=ExtResource("2_seg")]
+position = Vector2(0, 72)
+
+[node name="Ball5" parent="." unique_id=335884670 instance=ExtResource("2_seg")]
+position = Vector2(0, 80)
+
+[node name="Ball6" parent="." unique_id=478327587 instance=ExtResource("2_seg")]
+position = Vector2(0, 88)
+
+[node name="Ball7" parent="." unique_id=1666725029 instance=ExtResource("2_seg")]
+position = Vector2(0, 96)
+
+[node name="Ball8" parent="." unique_id=24483694 instance=ExtResource("2_seg")]
+position = Vector2(0, 104)
+
+[node name="Ball9" parent="." unique_id=772289939 instance=ExtResource("2_seg")]
+position = Vector2(0, 112)
+
+[node name="Ball10" parent="." unique_id=747488162 instance=ExtResource("2_seg")]
+position = Vector2(0, 120)
+
+[node name="Ball11" parent="." unique_id=41536534 instance=ExtResource("2_seg")]
+position = Vector2(0, 128)
+
+[node name="Ball12" parent="." unique_id=1138492218 instance=ExtResource("2_seg")]
+position = Vector2(0, 136)
+
+[node name="Ball13" parent="." unique_id=23655588 instance=ExtResource("2_seg")]
+position = Vector2(0, 144)
+
+[node name="Ball14" parent="." unique_id=1166658623 instance=ExtResource("2_seg")]
+position = Vector2(0, 152)
+
+[node name="Anchor" type="RigidBody2D" parent="." unique_id=201457733]
+position = Vector2(0, 164)
+collision_layer = 2
+mass = 6.0
+linear_damp = 0.4
+angular_damp = 0.6
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Anchor" unique_id=201457734]
+shape = SubResource("CircleShape2D_anchor")
+
+[node name="Sprite" type="Sprite2D" parent="Anchor" unique_id=201457735]
+modulate = Color(0.42, 0.45, 0.52, 1)
+scale = Vector2(0.25, 0.25)
+texture = ExtResource("3_anchor")
+
+[node name="AnchorHitbox" type="Area2D" parent="Anchor" unique_id=201457737]
+collision_layer = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Anchor/AnchorHitbox" unique_id=201457738]
+shape = SubResource("CircleShape2D_hitbox")
+
+[node name="PinAnchor" type="PinJoint2D" parent="." unique_id=201457736]
+position = Vector2(0, 152)
+node_a = NodePath("../Ball14")
+node_b = NodePath("../Anchor")
+
+[node name="PinHandle" type="PinJoint2D" parent="." unique_id=943096781]
+position = Vector2(0, 40)
+node_a = NodePath("../Handle")
+node_b = NodePath("../Ball0")
+
+[node name="Pin0" type="PinJoint2D" parent="." unique_id=1847441224]
+position = Vector2(0, 40)
+node_a = NodePath("../Ball0")
+node_b = NodePath("../Ball1")
+
+[node name="Pin1" type="PinJoint2D" parent="." unique_id=134470225]
+position = Vector2(0, 48)
+node_a = NodePath("../Ball1")
+node_b = NodePath("../Ball2")
+
+[node name="Pin2" type="PinJoint2D" parent="." unique_id=150807484]
+position = Vector2(0, 56)
+node_a = NodePath("../Ball2")
+node_b = NodePath("../Ball3")
+
+[node name="Pin3" type="PinJoint2D" parent="." unique_id=1895536359]
+position = Vector2(0, 64)
+node_a = NodePath("../Ball3")
+node_b = NodePath("../Ball4")
+
+[node name="Pin4" type="PinJoint2D" parent="." unique_id=852131362]
+position = Vector2(0, 72)
+node_a = NodePath("../Ball4")
+node_b = NodePath("../Ball5")
+
+[node name="Pin5" type="PinJoint2D" parent="." unique_id=483788049]
+position = Vector2(0, 80)
+node_a = NodePath("../Ball5")
+node_b = NodePath("../Ball6")
+
+[node name="Pin6" type="PinJoint2D" parent="." unique_id=223628300]
+position = Vector2(0, 88)
+node_a = NodePath("../Ball6")
+node_b = NodePath("../Ball7")
+
+[node name="Pin7" type="PinJoint2D" parent="." unique_id=639300860]
+position = Vector2(0, 96)
+node_a = NodePath("../Ball7")
+node_b = NodePath("../Ball8")
+
+[node name="Pin8" type="PinJoint2D" parent="." unique_id=464357017]
+position = Vector2(0, 104)
+node_a = NodePath("../Ball8")
+node_b = NodePath("../Ball9")
+
+[node name="Pin9" type="PinJoint2D" parent="." unique_id=1944882469]
+position = Vector2(0, 112)
+node_a = NodePath("../Ball9")
+node_b = NodePath("../Ball10")
+
+[node name="Pin10" type="PinJoint2D" parent="." unique_id=1730071414]
+position = Vector2(0, 120)
+node_a = NodePath("../Ball10")
+node_b = NodePath("../Ball11")
+
+[node name="Pin11" type="PinJoint2D" parent="." unique_id=1714029488]
+position = Vector2(0, 128)
+node_a = NodePath("../Ball11")
+node_b = NodePath("../Ball12")
+
+[node name="Pin12" type="PinJoint2D" parent="." unique_id=44014004]
+position = Vector2(0, 136)
+node_a = NodePath("../Ball12")
+node_b = NodePath("../Ball13")
+
+[node name="Pin13" type="PinJoint2D" parent="." unique_id=1067498617]
+position = Vector2(0, 144)
+node_a = NodePath("../Ball13")
+node_b = NodePath("../Ball14")

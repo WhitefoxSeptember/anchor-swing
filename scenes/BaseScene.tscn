@@ -1,0 +1,22 @@
+[gd_scene format=3 uid="uid://cgimeijrbx7b3"]
+
+[ext_resource type="PackedScene" uid="uid://c1cg73jtu0x8t" path="res://scenes/Character.tscn" id="2_acqox"]
+[ext_resource type="PackedScene" path="res://scenes/Wall.tscn" id="3_wall"]
+
+[node name="BaseScene" type="Node2D" unique_id=513992575]
+
+[node name="Camera2D" type="Camera2D" parent="." unique_id=249479260]
+
+[node name="Character" parent="." unique_id=875921060 instance=ExtResource("2_acqox")]
+position = Vector2(-3, 1)
+
+[node name="Wall" parent="." unique_id=984191700 instance=ExtResource("3_wall")]
+position = Vector2(-1, 39)
+rotation = -6.287073
+scale = Vector2(2.11517, 0.99999994)
+
+[node name="Wall2" parent="." unique_id=1439313309 instance=ExtResource("3_wall")]
+position = Vector2(800.99994, 34.999985)
+rotation = -0.0057259044
+scale = Vector2(4.473918, 1.0000261)
+skew = -0.006385207

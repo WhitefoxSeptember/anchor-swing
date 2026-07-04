@@ -1,0 +1,15 @@
+[gd_scene format=3 uid="uid://b8wallswinganc0"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_wall"]
+size = Vector2(220, 40)
+
+[node name="Wall" type="StaticBody2D"]
+collision_layer = 1
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_wall")
+
+[node name="Visual" type="Polygon2D" parent="."]
+color = Color(0.3, 0.32, 0.36, 1)
+polygon = PackedVector2Array(-110, -20, 110, -20, 110, 20, -110, 20)

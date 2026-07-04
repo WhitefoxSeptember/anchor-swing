@@ -1,0 +1,29 @@
+[gd_scene format=3 uid="uid://c1cg73jtu0x8t"]
+
+[ext_resource type="PackedScene" uid="uid://txf6vq84xm6e" path="res://scenes/Rope.tscn" id="1_3i3nt"]
+[ext_resource type="Texture2D" uid="uid://dodvj6smoiunl" path="res://icon.svg" id="2_apuoc"]
+[ext_resource type="Script" uid="uid://ue62dgg887nq" path="res://scripts/Player.cs" id="3_player"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_playerhit"]
+radius = 24.0
+
+[node name="Character" type="Node2D" unique_id=875921060]
+script = ExtResource("3_player")
+
+[node name="Rope" parent="." unique_id=942695912 instance=ExtResource("1_3i3nt")]
+RootMass = 0.4
+TailMass = 2.0
+AnchorMass = 4.0
+MaxStretchRatio = 1.02
+ConstraintIterations = 10
+ReleasePullSpeed = 780.0
+
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=561519164]
+scale = Vector2(0.5, 0.5)
+texture = ExtResource("2_apuoc")
+
+[node name="PlayerHitbox" type="Area2D" parent="." unique_id=561519165]
+collision_layer = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="PlayerHitbox" unique_id=561519166]
+shape = SubResource("CircleShape2D_playerhit")

@@ -1,0 +1,24 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Godot-created files that shouldn't be tracked
+export_presets.cfg
+*.translation
+
+# Mono / .NET (C#) build artifacts
+.mono/
+bin/
+obj/
+*.user
+*.userprefs
+*.suo
+*.tmp
+
+# Rider / VS / VSCode
+.idea/
+.vs/
+
+# OS files
+.DS_Store
+Thumbs.db
