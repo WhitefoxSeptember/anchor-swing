@@ -16,13 +16,15 @@ public partial class Rope : Node2D
 {
 	// 用来延长时实例化的单节场景（在 Inspector 里指向 RopeSegment.tscn）
 	[Export] public PackedScene SegmentScene { get; set; }
-	[Export] public float SegmentLength { get; set; } = 24.0f;  // 物理单节长度：调大=物理节点更少、力更容易传导（显示靠下面细分保持顺滑）
+	[Export] public float SegmentLength { get; set; } = 16.0f;  // 物理单节长度：调大=物理节点更少、力更容易传导（显示靠下面细分保持顺滑）
 	[Export] public int VisualSubdivisions { get; set; } = 4;   // 每个物理节之间在 Line2D 上再细分成几段（只影响显示，不加物理/碰撞）
 	[Export] public float HandleLength { get; set; } = 40.0f;   // 柄长（用来换算绳子长度范围）
 	[Export] public float MinLengthRatio { get; set; } = 0.5f;  // 绳子最短 = 柄长的几倍
 	[Export] public float MaxLengthRatio { get; set; } = 3.0f;  // 绳子最长 = 柄长的几倍
 	[Export] public float MaxTurnSpeed { get; set; } = 14.0f;   // 柄每秒最多转多少弧度（限速防止一帧甩过头把绳子拉长）
 	[Export] public float SettleDamping { get; set; } = 0.4f;   // 无重力下，绳子/锚残余转动的衰减速度（越大越快静止；太大甩起来会发"肉"，0=关闭）
+	[Export] public float SwingDrive { get; set; } = 6.0f;      // 甩绳子时的"带动力"：柄旋转时把整条绳子往同方向带的强度（越大越跟手、甩起来越有劲，0=关闭）
+	[Export] public float SwingDriveMax { get; set; } = 0.85f;  // 单帧带动的上限（0~1）：把绳节速度往"随柄刚性旋转"的目标拉多少，1=完全跟手（偏硬），小一点更像鞭子甩尾
 
 	[ExportGroup("重量 / 手感")]
 	[Export] public float RootMass { get; set; } = 0.5f;          // 根部（靠柄）每节质量
@@ -38,6 +40,7 @@ public partial class Rope : Node2D
 	[ExportGroup("锚 / 卡墙")]
 	[Export] public float ReleasePullSpeed { get; set; } = 900.0f; // 卡住后，末端被"拉离锚"的速度超过此值就会被拽开（越大越难拽开）
 	[Export] public float EjectSpeed { get; set; } = 700.0f;       // save：右键把卡住的锚垂直于墙面弹出的初速度
+	[Export] public float RestickCooldown { get; set; } = 0.35f;   // 弹出后，多少秒内不会又被墙粘住（防止刚弹开就重新卡上）
 
 	[ExportGroup("甩玩家")]
 	[Export] public float SwingStiffness { get; set; } = 40.0f;   // 玩家朝鼠标方向的回正强度：越大越"跟手"，越小摆动越慵懒
@@ -55,6 +58,8 @@ public partial class Rope : Node2D
 	private Vector2 _handlePivot;              // 固定的柄头位置
 	private int _minSegments;
 	private int _maxSegments;
+	private float _restickTimer;               // >0 期间锚不会被墙粘住（刚弹出后的冷却）
+	private float _handleAngularVel;           // 柄这一帧的角速度（弧度/秒），用来把绳子往同方向带动
 	private readonly List<RigidBody2D> _bodies = new();
 	private readonly List<PinJoint2D> _joints = new();
 
@@ -128,10 +133,18 @@ public partial class Rope : Node2D
 	public override void _PhysicsProcess(double delta)
 	{
 		_driving = false;
+		_handleAngularVel = 0.0f;
+		_restickTimer = Mathf.Max(0.0f, _restickTimer - (float)delta);
+
 		if (_playerSwingMode && _anchorStuck && _anchor != null && IsInstanceValid(_anchor))
+		{
 			SwingPlayerAroundAnchor(delta);   // 甩玩家：玩家绕卡住的锚旋转
+		}
 		else
+		{
 			SwingHandleTowardMouse(delta);    // 甩锚：柄绕固定支点旋转指向鼠标
+			ApplySwingDrive(delta);           // 带动力：柄旋转时把整条绳子往同方向带
+		}
 
 		ApplyBending();
 		HoldStuckAnchor();
@@ -173,9 +186,39 @@ public partial class Rope : Node2D
 			float maxStep = MaxTurnSpeed * (float)delta;
 			float step = Mathf.Clamp(diff, -maxStep, maxStep);
 			_handle.GlobalRotation = _handle.GlobalRotation + step;
+			// 记下柄这一帧的角速度，供带动力把绳子往同方向甩
+			_handleAngularVel = step / Mathf.Max(0.0001f, (float)delta);
 			// 柄还没转到鼠标方向 = 正在主动甩，这一帧不做静止阻尼
 			if (Mathf.Abs(diff) > 0.02f)
 				_driving = true;
+		}
+	}
+
+	// 带动力：甩绳子时，柄绕支点旋转会"带"着整条绳子往同方向转。
+	// 对每个绳节（以及未卡住的锚），朝"随柄一起刚性旋转"的目标速度
+	// (ω × r) 拉近一部分，越靠尾端半径越大、被甩得越快，形成有劲的鞭甩。
+	// 只在主动甩（_driving）时生效，放手后交给阻尼自然收住。
+	private void ApplySwingDrive(double delta)
+	{
+		if (SwingDrive <= 0.0f || !_driving || Mathf.Abs(_handleAngularVel) < 0.001f)
+			return;
+		float k = Mathf.Clamp(SwingDrive * (float)delta, 0.0f, SwingDriveMax);
+		DriveTowardRotation(_bodies, k);
+		if (_anchor != null && IsInstanceValid(_anchor) && !_anchorStuck)
+		{
+			Vector2 r = _anchor.GlobalPosition - _handlePivot;
+			Vector2 targetVel = new Vector2(-r.Y, r.X) * _handleAngularVel;   // ω × r
+			_anchor.LinearVelocity = _anchor.LinearVelocity.Lerp(targetVel, k);
+		}
+	}
+
+	private void DriveTowardRotation(List<RigidBody2D> bodies, float k)
+	{
+		foreach (RigidBody2D b in bodies)
+		{
+			Vector2 r = b.GlobalPosition - _handlePivot;
+			Vector2 targetVel = new Vector2(-r.Y, r.X) * _handleAngularVel;   // 绕支点刚性旋转时该点的速度
+			b.LinearVelocity = b.LinearVelocity.Lerp(targetVel, k);
 		}
 	}
 
@@ -237,6 +280,9 @@ public partial class Rope : Node2D
 	private void OnAnchorHitboxBodyEntered(Node2D body)
 	{
 		if (_anchorStuck || _anchor == null || !IsInstanceValid(_anchor))
+			return;
+		// 刚拽下来/弹出的冷却期内，不要立刻又被墙粘住
+		if (_restickTimer > 0.0f)
 			return;
 		_anchorStuck = true;
 		_stuckPosition = _anchor.GlobalPosition;   // 记住卡住的位置，之后每帧都钉回这里
@@ -326,6 +372,7 @@ public partial class Rope : Node2D
 			return;
 		_anchorStuck = false;
 		_playerSwingMode = false;                     // 退出甩玩家（若在其中）
+		_restickTimer = RestickCooldown;              // 弹出后短暂不粘，避免贴着墙又被叼回去
 		_anchor.Freeze = false;
 		_anchor.LinearVelocity = _wallNormal * EjectSpeed;
 		_anchor.AngularVelocity = 0.0f;
@@ -420,19 +467,6 @@ public partial class Rope : Node2D
 		{
 			float t = n <= 1 ? 0.0f : (float)i / (n - 1);
 			_bodies[i].Mass = Mathf.Lerp(RootMass, TailMass, t);
-		}
-	}
-
-	public override void _UnhandledInput(InputEvent @event)
-	{
-		if (@event is InputEventMouseButton mb && mb.Pressed)
-		{
-			if (mb.ButtonIndex == MouseButton.Right)
-				EjectAnchor();   // save：仅在锚卡墙时把它垂直弹出
-			else if (WheelEnabled && mb.ButtonIndex == MouseButton.WheelUp)
-				AddSegment();
-			else if (WheelEnabled && mb.ButtonIndex == MouseButton.WheelDown)
-				RemoveSegment();
 		}
 	}
 

@@ -8,10 +8,11 @@
 [node name="Camera2D" type="Camera2D" parent="." unique_id=249479260]
 
 [node name="Character" parent="." unique_id=875921060 instance=ExtResource("2_acqox")]
-position = Vector2(-3, 1)
+position = Vector2(-8.999999, 5.9999995)
+rotation = -0.011579752
 
 [node name="Wall" parent="." unique_id=984191700 instance=ExtResource("3_wall")]
-position = Vector2(-1, 39)
+position = Vector2(25, 33.000004)
 rotation = -6.287073
 scale = Vector2(2.11517, 0.99999994)
 
