@@ -72,10 +72,12 @@ public partial class Player : Node2D
 		_camera.GlobalPosition = _camera.GlobalPosition.Lerp(target, t);
 	}
 
-	// 碰到墙（StaticBody2D，墙层）就卡住；卡住后不再摆动，也不会自动解锁
+	// 碰到墙（StaticBody2D，墙层）就卡住；卡住后不再摆动，也不会自动解锁。
+	// 只有在"甩玩家"过程中撞上墙才算数——否则出生点就贴着墙会被误判为卡住，
+	// 导致长按左键甩玩家一直用不了。
 	private void OnHitboxBodyEntered(Node2D body)
 	{
-		if (_stuck)
+		if (_stuck || _rope == null || !_rope.PlayerSwingMode)
 			return;
 		_stuck = true;
 	}

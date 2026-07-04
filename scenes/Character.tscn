@@ -11,6 +11,7 @@ radius = 24.0
 script = ExtResource("3_player")
 
 [node name="Rope" parent="." unique_id=942695912 instance=ExtResource("1_3i3nt")]
+rotation = -3.8990052
 RootMass = 0.4
 TailMass = 2.0
 AnchorMass = 4.0

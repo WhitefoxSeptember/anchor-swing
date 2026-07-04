@@ -16,11 +16,13 @@ public partial class Rope : Node2D
 {
 	// 用来延长时实例化的单节场景（在 Inspector 里指向 RopeSegment.tscn）
 	[Export] public PackedScene SegmentScene { get; set; }
-	[Export] public float SegmentLength { get; set; } = 8.0f;   // 延长时每一节的间距
+	[Export] public float SegmentLength { get; set; } = 24.0f;  // 物理单节长度：调大=物理节点更少、力更容易传导（显示靠下面细分保持顺滑）
+	[Export] public int VisualSubdivisions { get; set; } = 4;   // 每个物理节之间在 Line2D 上再细分成几段（只影响显示，不加物理/碰撞）
 	[Export] public float HandleLength { get; set; } = 40.0f;   // 柄长（用来换算绳子长度范围）
-	[Export] public float MinLengthRatio { get; set; } = 1.0f;  // 绳子最短 = 柄长的几倍
+	[Export] public float MinLengthRatio { get; set; } = 0.5f;  // 绳子最短 = 柄长的几倍
 	[Export] public float MaxLengthRatio { get; set; } = 3.0f;  // 绳子最长 = 柄长的几倍
 	[Export] public float MaxTurnSpeed { get; set; } = 14.0f;   // 柄每秒最多转多少弧度（限速防止一帧甩过头把绳子拉长）
+	[Export] public float SettleDamping { get; set; } = 0.4f;   // 无重力下，绳子/锚残余转动的衰减速度（越大越快静止；太大甩起来会发"肉"，0=关闭）
 
 	[ExportGroup("重量 / 手感")]
 	[Export] public float RootMass { get; set; } = 0.5f;          // 根部（靠柄）每节质量
@@ -35,6 +37,11 @@ public partial class Rope : Node2D
 
 	[ExportGroup("锚 / 卡墙")]
 	[Export] public float ReleasePullSpeed { get; set; } = 900.0f; // 卡住后，末端被"拉离锚"的速度超过此值就会被拽开（越大越难拽开）
+	[Export] public float EjectSpeed { get; set; } = 700.0f;       // save：右键把卡住的锚垂直于墙面弹出的初速度
+
+	[ExportGroup("甩玩家")]
+	[Export] public float SwingStiffness { get; set; } = 40.0f;   // 玩家朝鼠标方向的回正强度：越大越"跟手"，越小摆动越慵懒
+	[Export] public float SwingDamping { get; set; } = 3.0f;      // 摆动阻尼：越大越快停下，越小越像自由钟摆一直荡
 
 	private Line2D _line;
 	private RigidBody2D _handle;
@@ -43,6 +50,8 @@ public partial class Rope : Node2D
 	private Area2D _anchorHitbox;              // 锚上比锚本体小一圈的碰撞探测区，用来检测墙
 	private bool _anchorStuck;                 // 锚是否已经卡在墙上
 	private Vector2 _stuckPosition;            // 卡住瞬间锚的世界坐标，卡住期间死死钉在这里
+	private Vector2 _wallNormal = new Vector2(0, -1);  // 卡住那面墙的外法线方向（save 弹出用）
+	private Vector2 _approachVel;              // 撞墙瞬间锚的速度（用来求墙面法线）
 	private Vector2 _handlePivot;              // 固定的柄头位置
 	private int _minSegments;
 	private int _maxSegments;
@@ -57,18 +66,22 @@ public partial class Rope : Node2D
 
 	private bool _playerSwingMode;
 	private float _swingRadius = 1.0f;                                        // 甩玩家时，玩家绕锚旋转的半径（进入该模式时锁定）
-	// 甩玩家模式：为 true 时，改为让玩家（支点）绕着卡住的锚旋转，而不是甩锚
+	private float _swingAngle;                                                // 玩家相对锚的当前角度（钟摆状态）
+	private float _swingVel;                                                  // 摆动角速度（提供惯性/动量）
+	private bool _driving;                                                    // 这一帧玩家是否在主动甩（主动甩时不做静止阻尼，保证力能充分传导）
+	// 甩玩家模式：为 true 时，改为让玩家（支点）绕着卡住的锚做钟摆运动，而不是甩锚
 	public bool PlayerSwingMode
 	{
 		get => _playerSwingMode;
 		set
 		{
-			// 刚进入该模式时，锁定当前"锚->玩家"的距离作为摆动半径
+			// 刚进入该模式时，锁定当前"锚->玩家"的距离作为摆长，并用当前朝向初始化钟摆
 			if (value && !_playerSwingMode && _anchor != null && IsInstanceValid(_anchor))
 			{
-				_swingRadius = (_handlePivot - _anchor.GlobalPosition).Length();
-				if (_swingRadius < 1.0f)
-					_swingRadius = 1.0f;
+				Vector2 fromAnchor = _handlePivot - _anchor.GlobalPosition;
+				_swingRadius = Mathf.Max(1.0f, fromAnchor.Length());
+				_swingAngle = fromAnchor.Angle();
+				_swingVel = 0.0f;
 			}
 			_playerSwingMode = value;
 		}
@@ -87,7 +100,7 @@ public partial class Rope : Node2D
 		// 柄头（柄的原点）就是固定支点，记住它的初始位置
 		_handlePivot = _handle.GlobalPosition;
 
-		// 绳子长度范围 = 柄长的 1~3 倍，换算成节点数
+		// 绳子长度范围 = 柄长的 MinLengthRatio~MaxLengthRatio 倍，换算成节点数
 		_minSegments = Mathf.Max(2, Mathf.RoundToInt(HandleLength * MinLengthRatio / SegmentLength));
 		_maxSegments = Mathf.Max(_minSegments, Mathf.RoundToInt(HandleLength * MaxLengthRatio / SegmentLength));
 
@@ -114,6 +127,7 @@ public partial class Rope : Node2D
 
 	public override void _PhysicsProcess(double delta)
 	{
+		_driving = false;
 		if (_playerSwingMode && _anchorStuck && _anchor != null && IsInstanceValid(_anchor))
 			SwingPlayerAroundAnchor(delta);   // 甩玩家：玩家绕卡住的锚旋转
 		else
@@ -122,6 +136,27 @@ public partial class Rope : Node2D
 		ApplyBending();
 		HoldStuckAnchor();
 		ApplyDistanceConstraint();
+		ApplyRopeDamping(delta);
+	}
+
+	// 无重力时链条一旦有横向速度就会一直绕着支点转（角动量守恒、没有回正力）。
+	// 这里每帧对残余速度做指数衰减，让不甩时能慢慢静止下来，而不是自己乱转。
+	private void ApplyRopeDamping(double delta)
+	{
+		// 正在主动甩时不衰减，保证甩绳子的力能充分传导到锚；只在放手/静止时收住残余转动
+		if (SettleDamping <= 0.0f || _driving)
+			return;
+		float k = Mathf.Exp(-SettleDamping * (float)delta);
+		foreach (RigidBody2D b in _bodies)
+		{
+			b.LinearVelocity *= k;
+			b.AngularVelocity *= k;
+		}
+		if (_anchor != null && IsInstanceValid(_anchor) && !_anchorStuck)
+		{
+			_anchor.LinearVelocity *= k;
+			_anchor.AngularVelocity *= k;
+		}
 	}
 
 	// 甩锚：柄头固定不动，柄绕着它旋转、指向鼠标。
@@ -134,29 +169,43 @@ public partial class Rope : Node2D
 		if (toMouse.Length() > 1.0f)
 		{
 			float target = toMouse.Angle();
+			float diff = Mathf.AngleDifference(_handle.GlobalRotation, target);
 			float maxStep = MaxTurnSpeed * (float)delta;
-			float step = Mathf.Clamp(Mathf.AngleDifference(_handle.Rotation, target), -maxStep, maxStep);
-			_handle.Rotation = _handle.Rotation + step;
+			float step = Mathf.Clamp(diff, -maxStep, maxStep);
+			_handle.GlobalRotation = _handle.GlobalRotation + step;
+			// 柄还没转到鼠标方向 = 正在主动甩，这一帧不做静止阻尼
+			if (Mathf.Abs(diff) > 0.02f)
+				_driving = true;
 		}
 	}
 
-	// 甩玩家：锚卡在墙上不动，玩家（支点）绕着锚以固定半径旋转、朝向鼠标。
-	// 同样限速转向，柄头随支点一起移动并指向锚，让链条自然连到锚上。
+	// 甩玩家：锚卡在墙上不动，玩家（支点）像钟摆一样绕着锚摆动。
+	// 和甩锚一致地"朝鼠标方向发力"——鼠标方向相当于钟摆的"重力方向"，
+	// 玩家被朝鼠标角度回正、但带角速度惯性（会甩过头、松手后继续荡，再被阻尼收住）。
 	private void SwingPlayerAroundAnchor(double delta)
 	{
+		_driving = true;   // 甩玩家全程算主动操控，交给下面的钟摆阻尼处理，不叠加静止阻尼
+		float dt = (float)delta;
 		Vector2 anchorPos = _anchor.GlobalPosition;
 		Vector2 toMouse = GetGlobalMousePosition() - anchorPos;
 		if (toMouse.Length() > 1.0f)
 		{
-			float target = toMouse.Angle();
-			float current = (_handlePivot - anchorPos).Angle();
-			float maxStep = MaxTurnSpeed * (float)delta;
-			float step = Mathf.Clamp(Mathf.AngleDifference(current, target), -maxStep, maxStep);
-			float newAngle = current + step;
-			_handlePivot = anchorPos + new Vector2(Mathf.Cos(newAngle), Mathf.Sin(newAngle)) * _swingRadius;
+			// 朝鼠标角度的回正力（弹簧）+ 阻尼，构成一个受驱动的阻尼钟摆
+			float err = Mathf.AngleDifference(_swingAngle, toMouse.Angle());
+			float accel = err * SwingStiffness - _swingVel * SwingDamping;
+			_swingVel += accel * dt;
 		}
+		else
+		{
+			_swingVel -= _swingVel * SwingDamping * dt;
+		}
+		// 限速，避免猛甩时角速度过大把绳子拉长
+		_swingVel = Mathf.Clamp(_swingVel, -MaxTurnSpeed, MaxTurnSpeed);
+		_swingAngle += _swingVel * dt;
+
+		_handlePivot = anchorPos + new Vector2(Mathf.Cos(_swingAngle), Mathf.Sin(_swingAngle)) * _swingRadius;
 		_handle.GlobalPosition = _handlePivot;
-		_handle.Rotation = (anchorPos - _handlePivot).Angle();
+		_handle.GlobalRotation = (anchorPos - _handlePivot).Angle();
 	}
 
 	public override void _Process(double delta)
@@ -189,24 +238,35 @@ public partial class Rope : Node2D
 	{
 		if (_anchorStuck || _anchor == null || !IsInstanceValid(_anchor))
 			return;
-		StickAnchor();
-	}
-
-	// 让锚卡住：清速度并冻结为静态，之后整条链就以锚为支点摆动
-	private void StickAnchor()
-	{
 		_anchorStuck = true;
 		_stuckPosition = _anchor.GlobalPosition;   // 记住卡住的位置，之后每帧都钉回这里
+		_approachVel = _anchor.LinearVelocity;     // 撞墙瞬间的速度，稍后求墙面法线用
+		// 动量必须"当场"卸掉：设置速度在查询刷新期间是允许的（只有 Freeze/FreezeMode 不行）。
+		// 若把清零也推迟，锚已被当成固定支点、链条却还带着挥动的切向速度，
+		// 会绕着锚把线速度转成旋转，表现为整条绳子诡异地自旋。
 		_anchor.LinearVelocity = Vector2.Zero;
 		_anchor.AngularVelocity = 0.0f;
-		_anchor.FreezeMode = RigidBody2D.FreezeModeEnum.Static;
-		_anchor.Freeze = true;
-		// 让整条链瞬间卸掉动量，读感上"啪"地一下卡住
 		foreach (RigidBody2D b in _bodies)
 		{
 			b.LinearVelocity = Vector2.Zero;
 			b.AngularVelocity = 0.0f;
 		}
+		// 只有真正的冻结推迟到查询刷新之后，否则会命中
+		// "Can't change this state while flushing queries" 报错。
+		CallDeferred(nameof(StickAnchor));
+	}
+
+	// 让锚冻结为静态，之后整条链就以锚为支点摆动。
+	// 必须通过 CallDeferred 调用，因为 Freeze/FreezeMode 不能在物理查询刷新期间修改。
+	private void StickAnchor()
+	{
+		if (_anchor == null || !IsInstanceValid(_anchor))
+			return;
+		_wallNormal = ComputeWallNormal(_approachVel);   // 记住墙面外法线，save 时朝这个方向弹出
+		_anchor.LinearVelocity = Vector2.Zero;
+		_anchor.AngularVelocity = 0.0f;
+		_anchor.FreezeMode = RigidBody2D.FreezeModeEnum.Static;
+		_anchor.Freeze = true;
 	}
 
 	// 卡住期间，每帧把锚强行钉回卡住时的位置并清零速度，
@@ -229,10 +289,52 @@ public partial class Rope : Node2D
 		_anchor.Freeze = false;
 	}
 
+	// 求"卡住那面墙"的外法线：优先沿撞墙方向打一条射线取墙面法线，
+	// 打不到就用撞墙速度的反方向，再不行就用"锚->末端小球"（末端在墙外侧）方向兜底。
+	private Vector2 ComputeWallNormal(Vector2 approach)
+	{
+		if (approach.LengthSquared() > 1.0f)
+		{
+			Vector2 dir = approach.Normalized();
+			PhysicsDirectSpaceState2D space = GetWorld2D().DirectSpaceState;
+			var query = PhysicsRayQueryParameters2D.Create(
+				_anchor.GlobalPosition, _anchor.GlobalPosition + dir * 48.0f);
+			query.CollisionMask = 1;   // 墙层
+			query.Exclude = new Godot.Collections.Array<Rid> { _anchor.GetRid() };
+			Godot.Collections.Dictionary hit = space.IntersectRay(query);
+			if (hit.Count > 0)
+			{
+				Vector2 n = (Vector2)hit["normal"];
+				if (n.LengthSquared() > 0.0001f)
+					return n.Normalized();
+			}
+			return -dir;
+		}
+		if (_bodies.Count > 0)
+		{
+			Vector2 toChain = _bodies[_bodies.Count - 1].GlobalPosition - _anchor.GlobalPosition;
+			if (toChain.LengthSquared() > 0.0001f)
+				return toChain.Normalized();
+		}
+		return new Vector2(0, -1);
+	}
+
+	// save：右键把卡住的锚垂直于墙面弹出。只有锚卡在墙上时才有效。
+	private void EjectAnchor()
+	{
+		if (!_anchorStuck || _anchor == null || !IsInstanceValid(_anchor))
+			return;
+		_anchorStuck = false;
+		_playerSwingMode = false;                     // 退出甩玩家（若在其中）
+		_anchor.Freeze = false;
+		_anchor.LinearVelocity = _wallNormal * EjectSpeed;
+		_anchor.AngularVelocity = 0.0f;
+	}
+
 	// 柄头旋转后，柄的末端（PinHandle 所在、Ball0 挂着的点）的世界坐标
 	private Vector2 HandleTip()
 	{
-		return _handlePivot + new Vector2(Mathf.Cos(_handle.Rotation), Mathf.Sin(_handle.Rotation)) * HandleLength;
+		return _handlePivot + new Vector2(Mathf.Cos(_handle.GlobalRotation), Mathf.Sin(_handle.GlobalRotation)) * HandleLength;
 	}
 
 	// 距离约束：PinJoint2D 是"软"约束，重锚一拉就会被拉长。
@@ -323,11 +425,13 @@ public partial class Rope : Node2D
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event is InputEventMouseButton mb && mb.Pressed && WheelEnabled)
+		if (@event is InputEventMouseButton mb && mb.Pressed)
 		{
-			if (mb.ButtonIndex == MouseButton.WheelUp)
+			if (mb.ButtonIndex == MouseButton.Right)
+				EjectAnchor();   // save：仅在锚卡墙时把它垂直弹出
+			else if (WheelEnabled && mb.ButtonIndex == MouseButton.WheelUp)
 				AddSegment();
-			else if (mb.ButtonIndex == MouseButton.WheelDown)
+			else if (WheelEnabled && mb.ButtonIndex == MouseButton.WheelDown)
 				RemoveSegment();
 		}
 	}
@@ -407,17 +511,50 @@ public partial class Rope : Node2D
 		ApplyMassGradient();
 	}
 
-	// 每帧把小球位置同步到 Line2D（末端接上锚，画到锚的位置）
+	// 每帧把物理节点同步到 Line2D。物理节点很少（长节），这里用 Catmull-Rom
+	// 在节点之间再细分出很多点，画出顺滑的绳子——纯显示，不加任何物理/碰撞。
 	private void UpdateLine()
 	{
-		var pts = new List<Vector2>();
+		// 收集物理控制点（末端接上锚）
+		var ctrl = new List<Vector2>();
 		foreach (RigidBody2D b in _bodies)
 		{
 			if (IsInstanceValid(b))
-				pts.Add(_line.ToLocal(b.GlobalPosition));
+				ctrl.Add(_line.ToLocal(b.GlobalPosition));
 		}
 		if (_anchor != null && IsInstanceValid(_anchor))
-			pts.Add(_line.ToLocal(_anchor.GlobalPosition));
+			ctrl.Add(_line.ToLocal(_anchor.GlobalPosition));
+
+		if (ctrl.Count < 3 || VisualSubdivisions <= 1)
+		{
+			_line.Points = ctrl.ToArray();
+			return;
+		}
+
+		var pts = new List<Vector2>();
+		int n = ctrl.Count;
+		for (int i = 0; i < n - 1; i++)
+		{
+			Vector2 p0 = ctrl[Mathf.Max(i - 1, 0)];
+			Vector2 p1 = ctrl[i];
+			Vector2 p2 = ctrl[i + 1];
+			Vector2 p3 = ctrl[Mathf.Min(i + 2, n - 1)];
+			for (int s = 0; s < VisualSubdivisions; s++)
+				pts.Add(CatmullRom(p0, p1, p2, p3, (float)s / VisualSubdivisions));
+		}
+		pts.Add(ctrl[n - 1]);
 		_line.Points = pts.ToArray();
+	}
+
+	// Catmull-Rom 样条：在 p1、p2 之间按 t(0~1) 插值，用 p0、p3 决定切线，得到顺滑曲线
+	private static Vector2 CatmullRom(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float t)
+	{
+		float t2 = t * t;
+		float t3 = t2 * t;
+		return 0.5f * (
+			(2.0f * p1) +
+			(-p0 + p2) * t +
+			(2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2 +
+			(-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
 	}
 }
